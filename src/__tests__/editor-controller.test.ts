@@ -5,9 +5,9 @@ import {
     EditorController,
     EditorTool,
     EditorView,
-} from "../src/editor-controller";
-import { HexCell } from "../src/hex-geometry";
-import { HexMapState } from "../src/map-state";
+} from "../editor-controller";
+import { HexCell } from "../hex-geometry";
+import { HexMapState } from "../map-state";
 
 class RecordingView implements EditorView {
     rendered: Array<{ cell: HexCell; color: string }> = [];

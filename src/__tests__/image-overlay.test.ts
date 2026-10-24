@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ImageOverlay } from "../src/image-overlay";
+import { ImageOverlay } from "../image-overlay";
 
 class FakeImage {
     hidden = true;

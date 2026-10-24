@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { CanvasContext } from "../src/canvas-renderer";
-import { AppElements, initializeEditor } from "../src/editor-app";
-import { getHexCenter } from "../src/hex-geometry";
-import { HexMapState } from "../src/map-state";
-import { exportMapPng, getExportRegion } from "../src/png-export";
+import { CanvasContext } from "../canvas-renderer";
+import { AppElements, initializeEditor } from "../editor-app";
+import { getHexCenter } from "../hex-geometry";
+import { HexMapState } from "../map-state";
+import { exportMapPng, getExportRegion } from "../png-export";
 
 class FakeContext implements CanvasContext {
     fillStyle: string | CanvasGradient | CanvasPattern = "";

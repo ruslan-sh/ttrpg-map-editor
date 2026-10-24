@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { FileSystemFileHandle, startPngSave } from "../src/png-save";
+import { FileSystemFileHandle, startPngSave } from "../png-save";
 
 test("save picker starts immediately and writes then closes the selected PNG", async () => {
     const events: string[] = [];

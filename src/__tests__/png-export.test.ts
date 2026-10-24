@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { CanvasContext } from "../src/canvas-renderer";
-import { ExportCanvas, exportMapPng, getExportRegion } from "../src/png-export";
-import { HEX_RADIUS, getCellsPixelBounds } from "../src/hex-geometry";
-import { HexMapState } from "../src/map-state";
+import { CanvasContext } from "../canvas-renderer";
+import { ExportCanvas, exportMapPng, getExportRegion } from "../png-export";
+import { HEX_RADIUS, getCellsPixelBounds } from "../hex-geometry";
+import { HexMapState } from "../map-state";
 
 class ExportContext implements CanvasContext {
     fillStyle: string | CanvasGradient | CanvasPattern = "";

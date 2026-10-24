@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { HexMapState } from "../src/map-state";
+import { HexMapState } from "../map-state";
 
 test("painting stores a color for one coordinate", () => {
     const state = new HexMapState();

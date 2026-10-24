@@ -10,7 +10,7 @@ import {
     getHexCenter,
     getHexVertices,
     pixelToCell,
-} from "../src/hex-geometry";
+} from "../hex-geometry";
 
 const closeTo = (actual: number, expected: number): void => {
     assert.ok(Math.abs(actual - expected) < 0.0001, `${actual} was not close to ${expected}`);

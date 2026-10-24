@@ -6,7 +6,7 @@ import {
     centerViewport,
     renderCell,
     renderGrid,
-} from "../src/canvas-renderer";
+} from "../canvas-renderer";
 
 class RecordingContext implements CanvasContext {
     fillStyle = "";
