@@ -3,7 +3,7 @@
 Paint a hex map for a tabletop role-playing game. You can load an image to trace
 and export the map as a PNG file.
 
-[Open the map editor](https://ruslan-sh.github.io/ttprg-map-editor/)
+[Open the map editor](https://ruslan-sh.github.io/ttrpg-map-editor/)
 
 ## Development
 

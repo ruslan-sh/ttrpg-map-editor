@@ -1,5 +1,5 @@
 {
-  "name": "ttprg-map-editor",
+  "name": "ttrpg-map-editor",
   "version": "1.0.0",
   "description": "Draw hex maps for tabletop role-playing games and export them as PNG images.",
   "engines": {
