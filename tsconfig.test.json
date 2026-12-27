@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "types": ["node"],
+    "outDir": ".tmp-tests",
+    "rootDir": "src"
+  },
+  "exclude": []
+}

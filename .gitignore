@@ -1,0 +1,12 @@
+# Node.js #
+node_modules/
+
+# Build artifacts #
+dist/
+.tmp-tests/
+
+# OS generated files #
+.DS_Store
+
+# Agent instructions
+/AGENTS.md
