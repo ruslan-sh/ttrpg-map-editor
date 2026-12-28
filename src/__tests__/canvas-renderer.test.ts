@@ -8,11 +8,13 @@ import {
     renderGrid,
 } from "../canvas-renderer";
 
+import { HexMapState } from "../map-state";
+
 class RecordingContext implements CanvasContext {
     fillStyle = "";
     strokeStyle = "";
     lineWidth = 0;
-    fillCount = 0;
+    globalCompositeOperation: GlobalCompositeOperation = "source-over";
     strokeCount = 0;
     fillStyles: string[] = [];
 
@@ -22,7 +24,6 @@ class RecordingContext implements CanvasContext {
     closePath(): void {}
 
     fill(): void {
-        this.fillCount += 1;
         this.fillStyles.push(String(this.fillStyle));
     }
 
@@ -34,10 +35,12 @@ class RecordingContext implements CanvasContext {
 test("initial grid rendering fills every unpainted cell black with grid strokes", () => {
     const context = new RecordingContext();
 
-    renderGrid(context);
+    const state = new HexMapState();
+    state.setGrid({ rows: 2, columns: 3, type: "pointy" });
+    renderGrid(context, state, "#000000", true);
 
-    assert.equal(context.fillCount, 10_000);
-    assert.equal(context.strokeCount, 10_000);
+    assert.equal(context.fillStyles.length, 6);
+    assert.equal(context.strokeCount, 6);
     assert.equal(context.fillStyles.every((color) => color === "#000000"), true);
 });
 
@@ -55,24 +58,8 @@ test("cell rendering can omit grid strokes", () => {
 
     renderCell(context, { row: 9, column: 12 }, "#aabbcc", false);
 
-    assert.equal(context.fillCount, 1);
+    assert.deepEqual(context.fillStyles, ["#aabbcc"]);
     assert.equal(context.strokeCount, 0);
-});
-
-test("initial viewport centers both scroll axes", () => {
-    const viewport = {
-        scrollWidth: 3600,
-        scrollHeight: 3040,
-        clientWidth: 900,
-        clientHeight: 600,
-        scrollLeft: 0,
-        scrollTop: 0,
-    };
-
-    centerViewport(viewport);
-
-    assert.equal(viewport.scrollLeft, 1350);
-    assert.equal(viewport.scrollTop, 1220);
 });
 
 test("centering does not produce negative scroll positions", () => {

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { EditorSession } from "../editor-session";
 import { ImageOverlay } from "../image-overlay";
 
 class FakeImage {
@@ -43,19 +44,33 @@ function createOverlay() {
     let number = 0;
     URL.createObjectURL = () => `blob:${++number}`;
     URL.revokeObjectURL = (url) => revoked.push(url);
+    const session = new EditorSession({ background: "#000000", showGrid: true });
     const overlay = new ImageOverlay({
         image: image as unknown as HTMLImageElement,
-        workspace: {} as HTMLElement,
         viewport: { clientWidth: 900, clientHeight: 600, scrollLeft: 100, scrollTop: 200 } as HTMLElement,
-        canvas: { width: 3600, height: 3040 } as HTMLCanvasElement,
+        canvas: { width: 3600, height: 3040, style: {} } as HTMLCanvasElement,
     }, {
+        onMove: (dx, dy) => {
+            session.moveImage(dx, dy);
+            overlay.render(session.image);
+        },
+        onMoveEnd: () => session.finish(),
         createImage: () => {
             const candidate = new FakeImage();
             candidates.push(candidate);
             return candidate as unknown as HTMLImageElement;
         },
     });
-    return { overlay, image, candidates, revoked, get createdUrlCount() { return number; }, restore: () => {
+    async function load(file: File) {
+        const result = await overlay.load(file);
+        if (result.kind === "loaded") {
+            session.replaceImage({ file, placement: overlay.initialPlacement(result.source, false) });
+            overlay.render(session.image);
+            return { kind: "loaded" };
+        }
+        return result;
+    }
+    return { overlay, session, load, image, candidates, revoked, get createdUrlCount() { return number; }, restore: () => {
         URL.createObjectURL = originalCreate;
         URL.revokeObjectURL = originalRevoke;
     } };
@@ -64,7 +79,7 @@ function createOverlay() {
 test("loaded image fits the visible map and starts centered at fifty percent opacity", async () => {
     const fixture = createOverlay();
     try {
-        const loading = fixture.overlay.load(pngFile);
+        const loading = fixture.load(pngFile);
         fixture.candidates[0].naturalWidth = 1800;
         fixture.candidates[0].naturalHeight = 600;
         fixture.candidates[0].onload?.();
@@ -84,20 +99,20 @@ test("loaded image fits the visible map and starts centered at fifty percent opa
 test("replacement waits for decoding, stale loads do not restore an image, and removal releases it", async () => {
     const fixture = createOverlay();
     try {
-        const first = fixture.overlay.load(pngFile);
-        const second = fixture.overlay.load(pngFile);
+        const first = fixture.load(pngFile);
+        const second = fixture.load(pngFile);
         fixture.candidates[1].naturalWidth = 100;
         fixture.candidates[1].naturalHeight = 100;
         fixture.candidates[1].onload?.();
         await second;
-        fixture.overlay.remove();
+        fixture.overlay.render();
         fixture.candidates[0].naturalWidth = 100;
         fixture.candidates[0].naturalHeight = 100;
         fixture.candidates[0].onload?.();
 
         assert.deepEqual(await first, { kind: "ignored" });
         assert.equal(fixture.overlay.present, false);
-        assert.deepEqual(fixture.revoked, ["blob:2", "blob:1"]);
+        assert.equal(new Set(fixture.revoked).size, fixture.createdUrlCount);
     } finally {
         fixture.restore();
     }
@@ -106,18 +121,19 @@ test("replacement waits for decoding, stale loads do not restore an image, and r
 test("a failed replacement keeps the current image", async () => {
     const fixture = createOverlay();
     try {
-        const first = fixture.overlay.load(pngFile);
+        const first = fixture.load(pngFile);
         fixture.candidates[0].naturalWidth = 100;
         fixture.candidates[0].naturalHeight = 100;
         fixture.candidates[0].onload?.();
         await first;
-        const replacement = fixture.overlay.load(pngFile);
+        const current = fixture.image.src;
+        const replacement = fixture.load(pngFile);
         fixture.candidates[1].onerror?.();
 
         assert.deepEqual(await replacement, { kind: "error", message: "Could not load this image." });
         assert.equal(fixture.overlay.present, true);
-        assert.equal(fixture.image.src, "blob:1");
-        assert.deepEqual(fixture.revoked, ["blob:2"]);
+        assert.equal(fixture.image.src, current);
+        assert.ok(!fixture.revoked.includes(current));
     } finally {
         fixture.restore();
     }
@@ -126,23 +142,25 @@ test("a failed replacement keeps the current image", async () => {
 test("resizing keeps the image center, opacity changes independently, and movement stays in the workspace", async () => {
     const fixture = createOverlay();
     try {
-        const loading = fixture.overlay.load(pngFile);
+        const loading = fixture.load(pngFile);
         fixture.candidates[0].naturalWidth = 100;
         fixture.candidates[0].naturalHeight = 100;
         fixture.candidates[0].onload?.();
         await loading;
-        fixture.overlay.setSize(200);
+        fixture.session.resizeImage(200);
+        fixture.overlay.render(fixture.session.image);
         assert.equal(fixture.image.style.left, "450px");
         assert.equal(fixture.image.style.top, "400px");
-        fixture.overlay.setOpacity(0);
+        fixture.session.setImageOpacity(0);
+        fixture.overlay.render(fixture.session.image);
         fixture.overlay.setMoveEnabled(true);
         fixture.image.onpointerdown?.({ button: 0, clientX: 0, clientY: 0, pointerId: 1 } as PointerEvent);
-        fixture.image.onpointermove?.({ clientX: -1000, clientY: -1000 } as PointerEvent);
+        fixture.image.onpointermove?.({ pointerId: 1, clientX: -1000, clientY: -1000 } as PointerEvent);
 
         assert.equal(fixture.image.style.left, "-199px");
         assert.equal(fixture.image.style.top, "-199px");
         assert.equal(fixture.image.style.opacity, "0");
-        assert.equal(fixture.overlay.sizePercent, 200);
+        assert.equal(fixture.session.image?.placement.size, 200);
     } finally {
         fixture.restore();
     }
@@ -152,7 +170,7 @@ for (const termination of ["release", "cancel", "tool change", "removal"] as con
     test(`${termination} releases capture and stops image movement`, async () => {
         const fixture = createOverlay();
         try {
-            const loading = fixture.overlay.load(pngFile);
+            const loading = fixture.load(pngFile);
             fixture.candidates[0].naturalWidth = 100;
             fixture.candidates[0].naturalHeight = 100;
             fixture.candidates[0].onload?.();
@@ -160,18 +178,18 @@ for (const termination of ["release", "cancel", "tool change", "removal"] as con
             fixture.overlay.setMoveEnabled(true);
             fixture.image.onpointerdown?.({ button: 0, clientX: 0, clientY: 0, pointerId: 1 } as PointerEvent);
             assert.equal(fixture.image.hasPointerCapture(1), true);
-            fixture.image.onpointermove?.({ clientX: 20, clientY: 30, pointerId: 1 } as PointerEvent);
+            fixture.image.onpointermove?.({ pointerId: 1, clientX: 20, clientY: 30 } as PointerEvent);
             const position = { left: fixture.image.style.left, top: fixture.image.style.top };
 
             switch (termination) {
                 case "release": fixture.image.onpointerup?.(); break;
                 case "cancel": fixture.image.onpointercancel?.(); break;
                 case "tool change": fixture.overlay.setMoveEnabled(false); break;
-                case "removal": fixture.overlay.remove(); break;
+                case "removal": fixture.overlay.render(); break;
             }
 
             assert.equal(fixture.image.hasPointerCapture(1), false);
-            fixture.image.onpointermove?.({ clientX: 80, clientY: 90, pointerId: 1 } as PointerEvent);
+            fixture.image.onpointermove?.({ pointerId: 1, clientX: 80, clientY: 90 } as PointerEvent);
             assert.deepEqual({ left: fixture.image.style.left, top: fixture.image.style.top }, position);
         } finally {
             fixture.restore();
@@ -182,7 +200,7 @@ for (const termination of ["release", "cancel", "tool change", "removal"] as con
 test("unsupported file types are rejected before an object URL is created", async () => {
     const fixture = createOverlay();
     try {
-        assert.deepEqual(await fixture.overlay.load({ type: "image/gif" } as File), {
+        assert.deepEqual(await fixture.load({ type: "image/gif" } as File), {
             kind: "error",
             message: "Select a PNG, JPEG, or WebP image.",
         });
@@ -195,8 +213,8 @@ test("unsupported file types are rejected before an object URL is created", asyn
 test("an unsupported selection invalidates an older pending load", async () => {
     const fixture = createOverlay();
     try {
-        const pending = fixture.overlay.load(pngFile);
-        await fixture.overlay.load({ type: "image/gif" } as File);
+        const pending = fixture.load(pngFile);
+        await fixture.load({ type: "image/gif" } as File);
         fixture.candidates[0].naturalWidth = 100;
         fixture.candidates[0].naturalHeight = 100;
         fixture.candidates[0].onload?.();

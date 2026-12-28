@@ -1,102 +1,61 @@
-import { HexCell, getHexLine } from "./hex-geometry";
+import { HexCell, getBrushCells, getGridLine } from "./hex-geometry";
 import { HexMapState } from "./map-state";
-import { EDITOR_EMPTY_COLOR } from "./visual-policy";
 
-export type EditorTool = "paint" | "erase";
-
-export interface EditorView {
-    renderCell: (cell: HexCell, color: string) => void;
-    setExportEnabled: (enabled: boolean) => void;
-    setActiveTool: (tool: EditorTool) => void;
-}
-
-function cellKey(cell: HexCell): string {
-    return `${cell.row},${cell.column}`;
+export interface Brush {
+    color: string | null;
+    size: number;
 }
 
 export class EditorController {
-    private color = "#ffffff";
-    private tool: EditorTool = "paint";
-    private dragging = false;
-    private lastCellKey: string | null = null;
-    private lastCell: HexCell | null = null;
+    private stroke?: { button: number; brush: Brush; last: HexCell | null };
 
     constructor(
-        private readonly state: HexMapState,
-        private readonly view: EditorView,
-    ) {
-        this.view.setActiveTool(this.tool);
-        this.view.setExportEnabled(false);
-    }
+        private readonly state: Pick<HexMapState, "paint" | "erase" | "grid">,
+        private readonly renderCell: (cell: HexCell, color: string | null) => void,
+        private readonly onStrokeEnd: () => void,
+    ) {}
 
-    setColor(color: string): void {
-        this.color = color;
-    }
-
-    setTool(tool: EditorTool): void {
-        this.tool = tool;
-        this.view.setActiveTool(tool);
-    }
-
-    pointerDown(cell: HexCell | null, button: number): void {
-        if (button !== 0) {
+    pointerDown(cell: HexCell | null, button: number, brush: Brush): void {
+        if (button !== 0 && button !== 2) {
             return;
         }
-
-        this.dragging = true;
-        this.lastCellKey = null;
-        this.lastCell = cell;
-        this.apply(cell);
+        this.pointerUp();
+        // PointerEvent.button uses 0 for left. The buttons mask uses 1.
+        this.stroke = { button: button === 2 ? 2 : 1, brush, last: null };
+        this.pointerMove(cell, this.stroke.button);
     }
 
     pointerMove(cell: HexCell | null, buttons: number): void {
-        if (!this.dragging) {
+        const stroke = this.stroke;
+        if (!stroke) {
             return;
         }
-
-        if ((buttons & 1) === 0) {
+        if (!(buttons & stroke.button)) {
             this.pointerUp();
             return;
         }
-
-        if (cell && this.lastCell) {
-            getHexLine(this.lastCell, cell).forEach((entry) => this.apply(entry));
-        } else {
-            this.apply(cell);
+        const { last, brush } = stroke;
+        stroke.last = cell;
+        if (!cell) {
+            return;
         }
-        this.lastCell = cell;
+        const line = last ? getGridLine(last, cell, this.state.grid).slice(1) : [cell];
+        for (const center of line) {
+            for (const target of getBrushCells(center, brush.size, this.state.grid)) {
+                const changed = brush.color === null
+                    ? this.state.erase(target)
+                    : this.state.paint(target, brush.color);
+                if (changed) {
+                    this.renderCell(target, brush.color);
+                }
+            }
+        }
     }
 
     pointerUp(): void {
-        this.dragging = false;
-        this.lastCellKey = null;
-        this.lastCell = null;
-    }
-
-    private apply(cell: HexCell | null): void {
-        if (!cell) {
-            this.lastCellKey = null;
-            return;
+        if (this.stroke) {
+            this.stroke = undefined;
+            this.onStrokeEnd();
         }
-
-        const key = cellKey(cell);
-        if (key === this.lastCellKey) {
-            return;
-        }
-        this.lastCellKey = key;
-
-        const changed =
-            this.tool === "paint"
-                ? this.state.paint(cell, this.color)
-                : this.state.erase(cell);
-        if (!changed) {
-            return;
-        }
-
-        this.view.renderCell(
-            cell,
-            this.tool === "paint" ? this.color : EDITOR_EMPTY_COLOR,
-        );
-        this.view.setExportEnabled(this.state.size > 0);
     }
 }
