@@ -13,6 +13,13 @@
           <i class="fa-solid fa-bars" aria-hidden="true"></i>
         </button>
         <nav id="app-menu" class="map-tool__menu" popover aria-label="Map menu">
+          <button id="save-map" type="button" title="Save the map without the tracing image">
+            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save map
+          </button>
+          <button id="load-map" type="button">
+            <i class="fa-solid fa-folder-open" aria-hidden="true"></i> Load map
+          </button>
+          <input id="map-file" type="file" accept=".json,application/json" hidden />
           <button id="export-png" type="button" aria-haspopup="dialog" disabled>
             <i class="fa-solid fa-file-export" aria-hidden="true"></i> Export PNG
           </button>

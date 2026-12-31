@@ -274,6 +274,10 @@ function createElements(storage?: Storage): {
             imageControls: { hidden: true } as HTMLElement,
             chooseImageButton: new FakeButton() as unknown as HTMLButtonElement,
             menu: { hidePopover: () => {} } as HTMLElement,
+            saveMapButton: new FakeButton() as unknown as HTMLButtonElement,
+            loadMapButton: new FakeButton() as unknown as HTMLButtonElement,
+            mapInput: { value: "", files: null, click() {} } as unknown as HTMLInputElement,
+            download: () => {},
             canvasSettingsButton: canvasSettingsButton as unknown as HTMLButtonElement,
             canvasColor,
             columnsInput: dimensions() as HTMLInputElement,
@@ -1663,24 +1667,29 @@ test("export modes use canvas color, transparency or a chosen solid color indepe
     assert.deepEqual(options, [["#334455", true], [null, false], ["#123456", false]]);
 });
 
-test("Current view includes either image layer and replacement backgrounds omit it", async (t) => {
-    class DecodedImage {
-        naturalWidth = 600;
-        naturalHeight = 400;
-        onload: (() => void) | null = null;
-        set src(_value: string) {
-            this.onload?.();
-        }
-    }
-    const imageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "Image");
-    Object.defineProperty(globalThis, "Image", { configurable: true, value: DecodedImage });
+function mockImage(t: test.TestContext, ImageClass: new () => object): void {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Image");
+    Object.defineProperty(globalThis, "Image", { configurable: true, value: ImageClass });
     t.after(() => {
-        if (imageDescriptor) {
-            Object.defineProperty(globalThis, "Image", imageDescriptor);
+        if (descriptor) {
+            Object.defineProperty(globalThis, "Image", descriptor);
         } else {
             Reflect.deleteProperty(globalThis, "Image");
         }
     });
+}
+
+class DecodedImage {
+    naturalWidth = 600;
+    naturalHeight = 400;
+    onload: (() => void) | null = null;
+    set src(_value: string) {
+        this.onload?.();
+    }
+}
+
+test("Current view includes either image layer and replacement backgrounds omit it", async (t) => {
+    mockImage(t, DecodedImage);
     t.mock.method(URL, "createObjectURL", () => "blob:tracing-image");
     t.mock.method(URL, "revokeObjectURL", () => {});
     const fixture = createElements();
@@ -1787,6 +1796,77 @@ test("Current view includes either image layer and replacement backgrounds omit 
     assert.equal(fixture.elements.imageControls.hidden, true);
 });
 
+test("Save and Load round-trip the editable map without the tracing image, with undo and redo", async (t) => {
+    mockImage(t, DecodedImage);
+    const storage = draftStorage();
+    const map = {
+        grid: { type: "flat", rows: 8, columns: 12 },
+        background: "#123456", showGrid: false,
+        cells: [
+            { cell: { row: 1, column: 2 }, color: "#abcdef80", outline: { color: "#ff0000", thickness: 3 } },
+            { cell: { row: 12, column: 15 }, color: "#000000" },
+        ],
+        labels: [{ x: 100, y: 110, text: "North\nGate", size: 24, color: "#ffffff", font: "hand", align: "right", opacity: 70 }],
+    };
+    const image = { left: 10, top: 20, width: 300, height: 200, size: 100, opacity: 100, background: true };
+    storage.setItem(DRAFT_KEY, JSON.stringify({ ...map, image, brush: "#ffffff", opacity: 100 }));
+    storage.setItem("ttrpg-map-editor:image:v1", "data:image/png;base64,AA==");
+    const { elements, view, canvas, image: layer } = createElements(storage);
+    const downloads: File[] = [];
+    elements.download = (blob, name) => downloads.push(new File([blob], name));
+    initializeEditor(elements, async () => true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(layer.hidden, false);
+    elements.saveMapButton.onclick?.(new Event("click") as PointerEvent);
+    assert.equal(downloads[0].name, "map.json");
+    assert.deepEqual(JSON.parse(await downloads[0].text()), { version: 1, ...map });
+    assert.deepEqual(readDraft(storage)?.image, image);
+
+    elements.columnsInput.value = "20";
+    elements.columnsInput.onchange?.(new Event("change"));
+    const picker = t.mock.method(elements.mapInput, "click");
+    elements.loadMapButton.onclick?.(new Event("click") as PointerEvent);
+    assert.equal(picker.mock.callCount(), 1);
+    Object.assign(elements.mapInput, { files: downloads, value: "map.json" });
+    await elements.mapInput.onchange?.(new Event("change"));
+    assert.equal(elements.mapInput.value, "");
+    assert.equal(elements.columnsInput.value, "12");
+    assert.equal(elements.gridTypeInput.value, "flat");
+    assert.equal(elements.showGridInput.checked, false);
+    assert.equal(canvas.width, getCanvasSize({ ...map.grid, type: "flat" }).width);
+    assert.equal(readDraft(storage)?.image, undefined);
+    assert.equal(readImage(storage), null);
+    assert.equal(layer.hidden, true);
+    elements.saveMapButton.onclick?.(new Event("click") as PointerEvent);
+    assert.equal(await downloads[1].text(), await downloads[0].text());
+    shortcut(view, "KeyZ");
+    assert.equal(elements.columnsInput.value, "20");
+    assert.equal(layer.hidden, false);
+    assert.deepEqual(readDraft(storage)?.image, image);
+    shortcut(view, "KeyY");
+    assert.equal(elements.columnsInput.value, "12");
+    assert.equal(readDraft(storage)?.image, undefined);
+});
+
+test("invalid map files leave the current map and history intact", async () => {
+    const storage = draftStorage();
+    const { elements, canvas, status } = createElements(storage);
+    initializeEditor(elements, async () => true);
+    const { x, y } = getCellCenter({ row: 1, column: 1 });
+    canvas.onpointerdown?.(pointerAt(x, y));
+    canvas.onpointerup?.(pointerAt(x, y, 0, 0));
+    const before = storage.getItem(DRAFT_KEY);
+    const map = { ...readDraft(storage), version: 1 };
+    for (const text of ["{", JSON.stringify({ ...map, version: 2 }),
+        JSON.stringify({ ...map, cells: [null] }), JSON.stringify({ ...map, labels: [{}] })]) {
+        Object.assign(elements.mapInput, { files: [new File([text], "map.json")] });
+        await elements.mapInput.onchange?.(new Event("change"));
+        assert.match(status.textContent ?? "", /Could not load/);
+        assert.equal(storage.getItem(DRAFT_KEY), before);
+        assert.equal(elements.undoButton.disabled, false);
+    }
+});
+
 function draftStorage(): Storage {
     const values = new Map<string, string>();
     return {
@@ -1806,15 +1886,7 @@ test("painting during draft image decoding preserves the image through undo, red
             pending.push(() => this.onload?.());
         }
     }
-    const original = Object.getOwnPropertyDescriptor(globalThis, "Image");
-    Object.defineProperty(globalThis, "Image", { configurable: true, value: DelayedImage });
-    t.after(() => {
-        if (original) {
-            Object.defineProperty(globalThis, "Image", original);
-        } else {
-            Reflect.deleteProperty(globalThis, "Image");
-        }
-    });
+    mockImage(t, DelayedImage);
     const storage = draftStorage();
     const image = { left: 10, top: 20, width: 600, height: 400, size: 100, opacity: 50, background: false };
     storage.setItem(DRAFT_KEY, JSON.stringify({

@@ -25,7 +25,7 @@ function requiredElement<T extends HTMLElement>(id: string): T {
     return element as T;
 }
 
-function downloadPng(blob: Blob, filename: string): void {
+function download(blob: Blob, filename: string): void {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -84,6 +84,10 @@ const elements: AppElements = {
     imageControls: requiredElement("image-controls"),
     chooseImageButton: requiredElement<HTMLButtonElement>("choose-image"),
     menu: requiredElement("app-menu"),
+    saveMapButton: requiredElement<HTMLButtonElement>("save-map"),
+    loadMapButton: requiredElement<HTMLButtonElement>("load-map"),
+    mapInput: requiredElement<HTMLInputElement>("map-file"),
+    download,
     canvasSettingsButton: requiredElement<HTMLButtonElement>("canvas-settings"),
     canvasColor: initializeColorPicker(requiredElement("canvas-background"), "Background color", "#000000"),
     columnsInput: requiredElement<HTMLInputElement>("grid-columns"),
@@ -120,7 +124,7 @@ initializeEditor(elements, (state, background, image, showGrid) => {
             canvas.height = height;
             return canvas as ExportCanvas;
         },
-        download: downloadPng,
-        save: startPngSave(picker, downloadPng),
+        download,
+        save: startPngSave(picker, download),
     }, background, image, showGrid);
 });

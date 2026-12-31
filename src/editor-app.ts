@@ -1,6 +1,6 @@
 import type { MapLabel } from "./map-label";
 import { TextControls, TextTool } from "./text-tool";
-import { DRAFT_KEY, Draft, readDraft, readImage, saveImage } from "./draft";
+import { createMapFile, DRAFT_KEY, Draft, readDraft, readImage, readMapFile, saveImage } from "./draft";
 import type { ColorPickerControls } from "./color-picker";
 import { centerViewport, renderBrushPreview, renderChangedCells, renderGrid } from "./canvas-renderer";
 import { Brush, EditorController } from "./editor-controller";
@@ -50,6 +50,10 @@ export interface AppElements {
     imageControls: HTMLElement;
     chooseImageButton: HTMLButtonElement;
     menu: HTMLElement;
+    saveMapButton: HTMLButtonElement;
+    loadMapButton: HTMLButtonElement;
+    mapInput: HTMLInputElement;
+    download: (blob: Blob, filename: string) => void;
     canvasSettingsButton: HTMLButtonElement;
     canvasColor: ColorPickerControls;
     columnsInput: HTMLInputElement;
@@ -303,11 +307,15 @@ export function initializeEditor(
         if (image?.file !== session.image?.file) {
             overlay.cancelImport();
         }
+        syncMap(grid, image !== session.image);
+    }
+
+    function syncMap(previousGrid: GridSettings, imageChanged: boolean): void {
         syncMapControls();
-        if (grid !== state.grid) {
+        if (previousGrid !== state.grid) {
             resizeCanvas();
         }
-        if (image !== session.image) {
+        if (imageChanged) {
             syncImage();
         }
         const tool = toolBeforeSpace ?? activeTool;
@@ -553,6 +561,42 @@ export function initializeEditor(
     updateHistoryButtons();
     elements.undoButton.onclick = () => stepHistory("undo");
     elements.redoButton.onclick = () => stepHistory("redo");
+
+    elements.saveMapButton.onclick = () => {
+        elements.menu.hidePopover();
+        finishEdit();
+        elements.download(createMapFile(session.data), "map.json");
+    };
+    elements.loadMapButton.onclick = () => {
+        elements.menu.hidePopover();
+        elements.mapInput.click();
+    };
+    let mapRequest = 0;
+    elements.mapInput.onchange = async () => {
+        const file = elements.mapInput.files?.[0];
+        elements.mapInput.value = "";
+        if (!file) {
+            return;
+        }
+        const request = ++mapRequest;
+        const map = await file.text().then(readMapFile, () => null);
+        if (request !== mapRequest) {
+            return;
+        }
+        if (!map) {
+            elements.status.textContent = "Could not load this map. Choose a map JSON file.";
+            return;
+        }
+        elements.status.textContent = "";
+        finishEdit();
+        marquee.cancel();
+        stopPan();
+        overlay.cancelImport();
+        const grid = state.grid;
+        session.replaceMap(map);
+        syncMap(grid, true);
+    };
+
     for (const tool of Object.keys(tools) as AppTool[]) {
         tools[tool].button.onclick = () => selectTool(tool);
     }

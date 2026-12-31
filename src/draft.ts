@@ -1,11 +1,12 @@
-import { readLabel } from "./map-label";
+import { readLabel, sameLabel } from "./map-label";
 import { DEFAULT_OUTLINE_THICKNESS, MAX_OUTLINE_THICKNESS, Outline } from "./paint";
 import { MAX_BRUSH_SIZE } from "./brush";
 import { DEFAULT_GRID, gridDimension, MAX_GRID_SIZE } from "./hex-geometry";
-import type { ImagePlacement, MapDraft } from "./editor-session";
+import type { ImagePlacement, MapData, MapDraft } from "./editor-session";
 
 export const DRAFT_KEY = "ttrpg-map-editor:draft:v1";
 const IMAGE_KEY = "ttrpg-map-editor:image:v1";
+const MAP_FILE_VERSION = 1;
 
 export interface Draft extends MapDraft {
     brush: string;
@@ -47,13 +48,67 @@ function validPlacement(value: ImagePlacement): boolean {
         value.opacity >= 0 && value.opacity <= 100;
 }
 
+function readMapData(value: unknown, recoverDraft: boolean): MapData | null {
+    const map = value as MapData | null;
+    if (!map?.grid || !Array.isArray(map.cells) ||
+        !["pointy", "flat", "square"].includes(map.grid.type) ||
+        !validColor(map.background) || typeof map.showGrid !== "boolean") {
+        return null;
+    }
+    const { type, rows, columns } = map.grid;
+    const grid = {
+        type,
+        rows: gridDimension(rows, DEFAULT_GRID.rows),
+        columns: gridDimension(columns, DEFAULT_GRID.columns),
+    };
+    if (!recoverDraft && (rows !== grid.rows || columns !== grid.columns || !Array.isArray(map.labels))) {
+        return null;
+    }
+    const cells = [];
+    for (const entry of map.cells) {
+        const cell = entry?.cell;
+        if (!cell || !Number.isInteger(cell.row) || !Number.isInteger(cell.column) ||
+            cell.row < 0 || cell.row >= MAX_GRID_SIZE || cell.column < 0 || cell.column >= MAX_GRID_SIZE ||
+            !validPaint(entry.color)) {
+            if (!recoverDraft) return null;
+            continue;
+        }
+        const outline = readOutline(entry.outline);
+        if (!recoverDraft && entry.outline !== undefined && !outline) {
+            return null;
+        }
+        cells.push({ cell: { row: cell.row, column: cell.column }, color: entry.color, outline });
+    }
+    const labels = [];
+    for (const item of Array.isArray(map.labels) ? map.labels : []) {
+        const label = readLabel(item);
+        if (!recoverDraft && (!label || !sameLabel(item, label))) {
+            return null;
+        }
+        if (label) labels.push(label);
+    }
+    return { grid, cells, labels, background: map.background, showGrid: map.showGrid };
+}
+
+export function createMapFile(map: MapData): Blob {
+    const json = JSON.stringify({ version: MAP_FILE_VERSION, ...map });
+    return new Blob([json], { type: "application/json" });
+}
+
+export function readMapFile(text: string): MapData | null {
+    try {
+        const value = JSON.parse(text);
+        return value?.version === MAP_FILE_VERSION ? readMapData(value, false) : null;
+    } catch {
+        return null;
+    }
+}
+
 export function readDraft(storage: Storage): Draft | null {
     try {
         const draft = JSON.parse(storage.getItem(DRAFT_KEY) ?? "null") as (Draft & { outlineTransparency?: number }) | null;
-        if (!draft || !draft.grid || !Array.isArray(draft.cells) ||
-            !["pointy", "flat", "square"].includes(draft.grid.type) ||
-            !validColor(draft.background) || !validColor(draft.brush) ||
-            typeof draft.showGrid !== "boolean" || !Number.isInteger(draft.opacity) ||
+        const map = readMapData(draft, true);
+        if (!map || !draft || !validColor(draft.brush) || !Number.isInteger(draft.opacity) ||
             draft.opacity < 0 || draft.opacity > 100) {
             return null;
         }
@@ -73,21 +128,10 @@ export function readDraft(storage: Storage): Draft | null {
                 ? Math.round(size)
                 : 1;
         }
-        draft.grid.columns = gridDimension(draft.grid.columns, DEFAULT_GRID.columns);
-        draft.grid.rows = gridDimension(draft.grid.rows, DEFAULT_GRID.rows);
-        draft.cells = draft.cells.filter((entry) => {
-            const cell = entry?.cell;
-            return cell && Number.isInteger(cell.row) && Number.isInteger(cell.column) &&
-                cell.row >= 0 && cell.row < MAX_GRID_SIZE && cell.column >= 0 && cell.column < MAX_GRID_SIZE &&
-                validPaint(entry.color);
-        }).map(entry => ({ ...entry, outline: readOutline(entry.outline) }));
-        draft.labels = Array.isArray(draft.labels)
-            ? draft.labels.map(readLabel).filter((label) => label !== undefined)
-            : [];
         if (draft.image && !validPlacement(draft.image)) {
             delete draft.image;
         }
-        return draft;
+        return { ...draft, ...map };
     } catch {
         return null;
     }

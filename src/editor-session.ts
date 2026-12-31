@@ -30,7 +30,8 @@ interface MapSnapshot extends MapSettings {
     labels: readonly MapLabel[];
 }
 
-export type MapDraft = Omit<MapSnapshot, "image" | "labels"> & { image?: ImagePlacement; labels?: readonly MapLabel[] };
+export type MapData = Omit<MapSnapshot, "image">;
+export type MapDraft = MapData & { image?: ImagePlacement };
 
 interface Selection {
     cells: HexCell[];
@@ -136,9 +137,13 @@ export class EditorSession {
     get canUndo() { return this.undoStack.length > 0 || this.hasTextChanges; }
     get canRedo() { return this.redoStack.length > 0 && !this.hasTextChanges; }
 
+    get data(): MapData {
+        const { grid, cells, labels, background, showGrid } = this.committed;
+        return { grid, cells, labels, background, showGrid };
+    }
+
     get draft(): MapDraft {
-        const { image, ...map } = this.committed;
-        return { ...map, image: image?.placement };
+        return { ...this.data, image: this.committed.image?.placement };
     }
 
     private capture(cells = this.state.snapshot()): MapSnapshot {
@@ -250,6 +255,16 @@ export class EditorSession {
             const placement = clampPlacement(this.settings.image.placement, width, height);
             this.settings.image = { ...this.settings.image, placement };
         }
+    }
+
+    replaceMap(map: MapData): void {
+        this.finish();
+        const selection = this.currentSelection;
+        this.state.restore(map.cells, map.grid);
+        this.state.labels = map.labels;
+        this.settings = { background: map.background, showGrid: map.showGrid };
+        this.setSelection([]);
+        this.commit(selection, this.state.snapshot());
     }
 
     resize(grid: GridSettings): void {
