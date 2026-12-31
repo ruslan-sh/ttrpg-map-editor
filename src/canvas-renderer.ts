@@ -2,10 +2,14 @@ import {
     GridSettings,
     GridType,
     HexCell,
-    getBrushCells,
+    Point,
+    edgeNeighbors,
     getCellsPixelBounds,
     getCellVertices,
 } from "./hex-geometry";
+import { brushRadius, getBrushCells } from "./brush";
+import { Outline, sameOutline } from "./paint";
+import { cellKey } from "./map-state";
 import type { MapView } from "./editor-session";
 import { EDITOR_GRID_COLOR } from "./visual-policy";
 
@@ -14,6 +18,9 @@ export interface CanvasContext {
     strokeStyle: string | CanvasGradient | CanvasPattern;
     lineWidth: number;
     globalCompositeOperation: GlobalCompositeOperation;
+    save: () => void;
+    restore: () => void;
+    clip: () => void;
     beginPath: () => void;
     moveTo: (x: number, y: number) => void;
     lineTo: (x: number, y: number) => void;
@@ -50,23 +57,79 @@ function fillCell(context: CanvasContext, color: string | null): void {
     }
 }
 
-export function renderCell(
+function outlineBoundary(
     context: CanvasContext,
     cell: HexCell,
-    color: string | null,
+    type: GridType,
+    outline: Outline,
+    inside: (neighbor: HexCell) => boolean,
+): void {
+    const exposed = edgeNeighbors(cell, type).map(neighbor => !inside(neighbor));
+    if (!exposed.some(Boolean)) {
+        return;
+    }
+    const vertices = getCellVertices(cell, type);
+    // Keep the stroke inside the painted area so adjacent fills cannot cover it.
+    context.save();
+    traceCell(context, cell, type);
+    context.clip();
+    context.beginPath();
+    for (let index = 0; index < vertices.length; index++) {
+        if (exposed[index]) {
+            const start = vertices[index];
+            const end = vertices[(index + 1) % vertices.length];
+            context.moveTo(start.x, start.y);
+            context.lineTo(end.x, end.y);
+        }
+    }
+    context.strokeStyle = outline.color;
+    context.lineWidth = outline.thickness * 2;
+    context.stroke();
+    context.restore();
+}
+
+export function renderMapCell(
+    context: CanvasContext,
+    state: MapView,
+    cell: HexCell,
     showGrid: boolean,
-    type: GridType = "pointy",
     background?: string | null,
 ): void {
-    traceCell(context, cell, type);
-    // Replace the previous fill so repeated translucent strokes never accumulate.
-    if (background !== undefined && color?.length === 9) {
+    const paint = state.getPaint(cell);
+    traceCell(context, cell, state.grid.type);
+    // Reset translucent cells during editing. Export already has its background layer.
+    if (background !== undefined && paint?.color.length === 9) {
         fillCell(context, background);
     }
-    fillCell(context, color);
-
+    fillCell(context, paint?.color ?? background ?? null);
     if (showGrid) {
         strokeGridCell(context);
+    }
+    if (paint?.outline) {
+        outlineBoundary(context, cell, state.grid.type, paint.outline, neighbor => {
+            const adjacent = state.getPaint(neighbor);
+            return adjacent?.color === paint.color && sameOutline(adjacent.outline, paint.outline);
+        });
+    }
+}
+
+export function renderChangedCells(
+    context: CanvasContext,
+    state: MapView,
+    changed: HexCell[],
+    showGrid: boolean,
+    background: string | null,
+): void {
+    const dirty = new Map(changed.map(cell => [cellKey(cell), cell]));
+    for (const cell of changed) {
+        for (const neighbor of edgeNeighbors(cell, state.grid.type)) {
+            if (state.getPaint(neighbor)?.outline) {
+                dirty.set(cellKey(neighbor), neighbor);
+            }
+        }
+    }
+    for (const cell of dirty.values()) {
+        renderMapCell(context, state, cell, showGrid, background);
     }
 }
 
@@ -95,7 +158,7 @@ export function renderGrid(
     for (let row = 0; row < state.grid.rows; row += 1) {
         for (let column = 0; column < state.grid.columns; column += 1) {
             const cell = { row, column };
-            renderCell(context, cell, state.getColor(cell) ?? background, showGrid, state.grid.type, background);
+            renderMapCell(context, state, cell, showGrid, background);
         }
     }
     for (const cell of selected) {
@@ -112,20 +175,22 @@ export function renderGrid(
 export function renderBrushPreview(
     canvas: HTMLCanvasElement,
     grid: GridSettings,
-    center: HexCell,
+    center: Point,
     size: number,
     color: string | null,
+    outline?: Outline,
 ): void {
     const context = canvas.getContext("2d");
     if (!context) {
         return;
     }
     const cells = getBrushCells(center, size, grid);
-    const bounds = getCellsPixelBounds(cells, grid.type)!;
-    const left = Math.floor(bounds.minX) - 2;
-    const top = Math.floor(bounds.minY) - 2;
-    canvas.width = Math.ceil(bounds.maxX) - left + 2;
-    canvas.height = Math.ceil(bounds.maxY) - top + 2;
+    const radius = brushRadius(size, grid.type);
+    const bounds = getCellsPixelBounds(cells, grid.type);
+    const left = Math.floor(Math.min(bounds?.minX ?? Infinity, center.x - radius)) - 2;
+    const top = Math.floor(Math.min(bounds?.minY ?? Infinity, center.y - radius)) - 2;
+    canvas.width = Math.ceil(Math.max(bounds?.maxX ?? -Infinity, center.x + radius)) - left + 2;
+    canvas.height = Math.ceil(Math.max(bounds?.maxY ?? -Infinity, center.y + radius)) - top + 2;
     canvas.style.left = `${left}px`;
     canvas.style.top = `${top}px`;
     context.translate(-left, -top);
@@ -135,6 +200,9 @@ export function renderBrushPreview(
         context.fillStyle = color ?? "#ef4444";
         context.fill();
         context.globalAlpha = 1;
+        if (outline) {
+            continue;
+        }
         context.strokeStyle = "#ffffff";
         context.lineWidth = 2;
         context.stroke();
@@ -142,6 +210,20 @@ export function renderBrushPreview(
         context.lineWidth = 1;
         context.stroke();
     }
+    if (outline) {
+        const keys = new Set(cells.map(cellKey));
+        for (const cell of cells) {
+            outlineBoundary(context, cell, grid.type, outline, neighbor => keys.has(cellKey(neighbor)));
+        }
+    }
+    context.beginPath();
+    context.arc(center.x, center.y, radius, 0, Math.PI * 2);
+    context.strokeStyle = "#000000";
+    context.lineWidth = 3;
+    context.stroke();
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = 1.5;
+    context.stroke();
     canvas.hidden = false;
 }
 

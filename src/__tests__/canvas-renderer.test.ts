@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
     CanvasContext,
     centerViewport,
-    renderCell,
+    renderMapCell,
     renderGrid,
 } from "../canvas-renderer";
 
@@ -18,6 +18,9 @@ class RecordingContext implements CanvasContext {
     strokeCount = 0;
     fillStyles: string[] = [];
 
+    save(): void {}
+    restore(): void {}
+    clip(): void {}
     beginPath(): void {}
     moveTo(_x: number, _y: number): void {}
     lineTo(_x: number, _y: number): void {}
@@ -44,22 +47,16 @@ test("initial grid rendering fills every unpainted cell black with grid strokes"
     assert.equal(context.fillStyles.every((color) => color === "#000000"), true);
 });
 
-test("changed-cell rendering uses its current color and redraws its grid stroke", () => {
-    const context = new RecordingContext();
-
-    renderCell(context, { row: 9, column: 12 }, "#aabbcc", true);
-
-    assert.deepEqual(context.fillStyles, ["#aabbcc"]);
-    assert.equal(context.strokeCount, 1);
-});
-
-test("cell rendering can omit grid strokes", () => {
-    const context = new RecordingContext();
-
-    renderCell(context, { row: 9, column: 12 }, "#aabbcc", false);
-
-    assert.deepEqual(context.fillStyles, ["#aabbcc"]);
-    assert.equal(context.strokeCount, 0);
+test("repainting translucent cells resets the old fill and respects grid visibility", () => {
+    const state = new HexMapState();
+    const cell = { row: 9, column: 12 };
+    state.paint(cell, "#aabbcc80");
+    for (const showGrid of [true, false]) {
+        const context = new RecordingContext();
+        renderMapCell(context, state, cell, showGrid, "#123456");
+        assert.deepEqual(context.fillStyles, ["#123456", "#aabbcc80"]);
+        assert.equal(context.strokeCount, showGrid ? 1 : 0);
+    }
 });
 
 test("centering does not produce negative scroll positions", () => {

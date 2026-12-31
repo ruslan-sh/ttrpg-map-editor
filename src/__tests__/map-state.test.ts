@@ -28,7 +28,7 @@ test("black paint remains an explicit painted cell", () => {
 
     assert.equal(state.size, 1);
     assert.equal(state.getColor({ row: 15, column: 15 }), "#000000");
-    assert.deepEqual(state.getPaintedEntries(), [{ cell: { row: 15, column: 15 }, color: "#000000" }]);
+    assert.deepEqual(state.getPaint({ row: 15, column: 15 }), { cell: { row: 15, column: 15 }, color: "#000000" });
 });
 
 test("erasing removes paint and distinguishes an absent coordinate", () => {
@@ -39,17 +39,6 @@ test("erasing removes paint and distinguishes an absent coordinate", () => {
     assert.equal(state.erase({ row: 4, column: 7 }), false);
     assert.equal(state.getColor({ row: 4, column: 7 }), undefined);
     assert.equal(state.size, 0);
-});
-
-test("painted entries retain coordinates and colors", () => {
-    const state = new HexMapState();
-    state.paint({ row: 8, column: 3 }, "#00ff00");
-    state.paint({ row: 2, column: 9 }, "#000000");
-
-    assert.deepEqual(state.getPaintedEntries(), [
-        { cell: { row: 8, column: 3 }, color: "#00ff00" },
-        { cell: { row: 2, column: 9 }, color: "#000000" },
-    ]);
 });
 
 test("connected shapes follow hex offsets and square corners, but never cross a gap", () => {

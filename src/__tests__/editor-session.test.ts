@@ -7,7 +7,7 @@ test("a preview stays out of the draft until it finishes and a no-op preserves r
     const cell = { row: 1, column: 1 };
     session.paint(cell, "#ffffff");
     session.finish();
-    session.selection = [cell];
+    session.setSelection([cell]);
     session.changeSelection({ opacity: 50 });
     assert.equal(session.map.getColor(cell), "#ffffff80");
     assert.equal(session.draft.cells[0].color, "#ffffff");
@@ -30,7 +30,7 @@ test("a resize keeps hidden paint and restores the image position and selection 
     const session = new EditorSession({
         background: "#000000", showGrid: true, image, cells: [{ cell, color: "#ffffff" }],
     });
-    session.selection = [cell];
+    session.setSelection([cell]);
     session.resize({ rows: 2, columns: 2, type: "square" });
     assert.deepEqual(session.selection, []);
     assert.equal(session.map.size, 0);

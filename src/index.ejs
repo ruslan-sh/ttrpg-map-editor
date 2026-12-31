@@ -46,6 +46,10 @@
           <i class="fa-solid fa-eraser" aria-hidden="true"></i>
           <kbd aria-hidden="true">E</kbd>
         </button>
+        <button id="text-tool" type="button" aria-pressed="false" aria-label="Text" title="Text (T)" aria-keyshortcuts="T">
+          <i class="fa-solid fa-font" aria-hidden="true"></i>
+          <kbd aria-hidden="true">T</kbd>
+        </button>
         <button id="canvas-settings" type="button" aria-pressed="false" aria-label="Canvas settings" title="Canvas settings">
           <i class="fa-solid fa-sliders" aria-hidden="true"></i>
         </button>
@@ -53,21 +57,35 @@
       <aside class="map-tool__sidebar" aria-label="Tool settings">
         <section id="brush-settings" class="map-tool__panel">
           <h2>Brush</h2>
+          <div class="map-tool__row">
+            <label for="brush-size">Size</label>
+            <input id="brush-size-value" type="number" min="1" max="20" step="1" value="1" aria-label="Brush size" />
+          </div>
+          <input id="brush-size" type="range" min="1" max="20" step="1" value="1" />
           <div id="brush-color" class="color-picker"></div>
           <div class="map-tool__row">
             <label for="brush-opacity">Opacity</label>
-            <span class="map-tool__percent"><input id="brush-opacity-value" type="number" min="0" max="100" value="100" aria-label="Opacity percent" />%</span>
+            <span class="map-tool__percent"><input id="brush-opacity-value" type="number" min="0" max="100" value="100" aria-label="Brush opacity percent" />%</span>
           </div>
           <input id="brush-opacity" type="range" min="0" max="100" value="100" />
-          <div class="map-tool__row">
-            <label for="brush-size">Size</label>
-            <input id="brush-size-value" type="number" min="1" max="10" value="1" aria-label="Brush size" />
+          <label class="map-tool__row">Outline <input id="brush-outline" type="checkbox" aria-controls="outline-settings" /></label>
+          <div id="outline-settings" hidden>
+            <div id="brush-outline-color" class="color-picker"></div>
+            <div class="map-tool__row">
+              <label for="outline-opacity">Opacity</label>
+              <span class="map-tool__percent"><input id="outline-opacity-value" type="number" min="0" max="100" value="100" aria-label="Outline opacity percent" />%</span>
+            </div>
+            <input id="outline-opacity" type="range" min="0" max="100" value="100" />
+            <div class="map-tool__row">
+              <label for="outline-thickness">Thickness</label>
+              <span class="map-tool__percent"><input id="outline-thickness-value" type="number" min="1" max="10" value="2" aria-label="Outline thickness in pixels" />px</span>
+            </div>
+            <input id="outline-thickness" type="range" min="1" max="10" value="2" />
           </div>
-          <input id="brush-size" type="range" min="1" max="10" value="1" />
         </section>
         <section id="selection-settings" class="map-tool__panel" hidden>
           <h2>Selection</h2>
-          <p id="selection-info" aria-live="polite">Select a painted cell.</p>
+          <p id="selection-info" aria-live="polite">Select a painted cell or text.</p>
           <div id="selection-properties" hidden>
             <div id="selection-color" class="color-picker"></div>
             <div class="map-tool__row">
@@ -81,9 +99,45 @@
           <h2>Eraser</h2>
           <div class="map-tool__row">
             <label for="eraser-size">Size</label>
-            <input id="eraser-size-value" type="number" min="1" max="10" value="1" aria-label="Eraser size" />
+            <input id="eraser-size-value" type="number" min="1" max="20" step="1" value="1" aria-label="Eraser size" />
           </div>
-          <input id="eraser-size" type="range" min="1" max="10" value="1" />
+          <input id="eraser-size" type="range" min="1" max="20" step="1" value="1" />
+        </section>
+        <section id="text-settings" class="map-tool__panel" hidden>
+          <h2>Text</h2>
+          <div id="text-controls">
+            <textarea id="label-text" rows="3" aria-label="Label text" placeholder="Enter text" hidden></textarea>
+            <div id="text-color" class="color-picker"></div>
+            <div class="text-options" role="group" aria-label="Font">
+              <span>Font</span>
+              <div class="text-buttons">
+                <% for (const [font, name] of [["normal", "Inter"], ["hand", "Neucha"], ["mono", "JetBrains Mono"], ["header", "Oswald"], ["fantasy", "Cormorant Garamond"]]) { %>
+                  <button type="button" data-font="<%= font %>" title="<%= name %>" aria-label="<%= name %>" aria-pressed="false">Aa</button>
+                <% } %>
+              </div>
+            </div>
+            <div class="map-tool__row">
+              <label for="text-size">Size</label>
+              <span class="map-tool__percent"><input id="text-size-value" type="number" min="8" max="100" value="24" aria-label="Text size in pixels" />px</span>
+            </div>
+            <input id="text-size" type="range" min="8" max="100" value="24" />
+            <div class="text-options" role="group" aria-label="Alignment">
+              <span>Alignment</span>
+              <div class="text-buttons">
+                <% for (const align of ["left", "center", "right"]) { %>
+                  <button type="button" data-align="<%= align %>" title="Align <%= align %>" aria-label="Align <%= align %>" aria-pressed="false">
+                    <i class="fa-solid fa-align-<%= align %>" aria-hidden="true"></i>
+                  </button>
+                <% } %>
+              </div>
+            </div>
+            <div class="map-tool__row">
+              <label for="text-opacity">Opacity</label>
+              <span class="map-tool__percent"><input id="text-opacity-value" type="number" min="0" max="100" value="100" aria-label="Text opacity percent" />%</span>
+            </div>
+            <input id="text-opacity" type="range" min="0" max="100" value="100" />
+            <button id="delete-text" type="button" hidden>Delete text</button>
+          </div>
         </section>
         <section id="pan-settings" class="map-tool__panel" hidden>
           <h2>Pan</h2>
@@ -128,8 +182,9 @@
       </aside>
       <div id="map-viewport" class="map-tool__viewport" tabindex="0" aria-label="Scrollable map">
         <div id="map-workspace" class="map-tool__workspace">
-          <canvas id="map-canvas" aria-label="30 by 30 pointy-top hex grid"></canvas>
+          <canvas id="map-canvas" tabindex="-1" aria-label="30 by 30 pointy-top hex grid"></canvas>
           <img id="tracing-image-layer" alt="" hidden />
+          <canvas id="text-layer" aria-hidden="true"></canvas>
           <canvas id="brush-preview" hidden aria-hidden="true"></canvas>
           <div id="selection-marquee" hidden aria-hidden="true"></div>
         </div>

@@ -1,3 +1,11 @@
+import "@fontsource/neucha/latin-400.css";
+import "@fontsource/neucha/cyrillic-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "@fontsource/jetbrains-mono/cyrillic-500.css";
+import "@fontsource/oswald/latin-600.css";
+import "@fontsource/oswald/cyrillic-600.css";
+import "@fontsource/cormorant-garamond/latin-700.css";
+import "@fontsource/cormorant-garamond/cyrillic-700.css";
 import "@fortawesome/fontawesome-free/css/fontawesome.css";
 import "@fortawesome/fontawesome-free/css/solid.css";
 import "vanilla-colorful";
@@ -29,6 +37,13 @@ function downloadPng(blob: Blob, filename: string): void {
 const elements: AppElements = {
     canvas: requiredElement<HTMLCanvasElement>("map-canvas"),
     brush: initializeColorPicker(requiredElement("brush-color"), "Color", "#ffffff"),
+    outlineInput: requiredElement<HTMLInputElement>("brush-outline"),
+    outlinePanel: requiredElement("outline-settings"),
+    outlineOpacityInput: requiredElement<HTMLInputElement>("outline-opacity"),
+    outlineOpacityValue: requiredElement<HTMLInputElement>("outline-opacity-value"),
+    outlineThicknessInput: requiredElement<HTMLInputElement>("outline-thickness"),
+    outlineThicknessValue: requiredElement<HTMLInputElement>("outline-thickness-value"),
+    outlineColor: initializeColorPicker(requiredElement("brush-outline-color"), "Outline color", "#000000"),
     preview: requiredElement<HTMLCanvasElement>("brush-preview"),
     eraserSizeInput: requiredElement<HTMLInputElement>("eraser-size"),
     eraserSizeValue: requiredElement<HTMLInputElement>("eraser-size-value"),
@@ -36,6 +51,19 @@ const elements: AppElements = {
     brushSizeValue: requiredElement<HTMLInputElement>("brush-size-value"),
     brushOpacityInput: requiredElement<HTMLInputElement>("brush-opacity"),
     brushOpacityValue: requiredElement<HTMLInputElement>("brush-opacity-value"),
+    text: {
+        button: requiredElement<HTMLButtonElement>("text-tool"),
+        settings: requiredElement("text-settings"),
+        controls: requiredElement("text-controls"),
+        layer: requiredElement<HTMLCanvasElement>("text-layer"),
+        input: requiredElement<HTMLTextAreaElement>("label-text"),
+        color: initializeColorPicker(requiredElement("text-color"), "Color", "#ffffff"),
+        size: requiredElement<HTMLInputElement>("text-size"),
+        sizeValue: requiredElement<HTMLInputElement>("text-size-value"),
+        opacity: requiredElement<HTMLInputElement>("text-opacity"),
+        opacityValue: requiredElement<HTMLInputElement>("text-opacity-value"),
+        remove: requiredElement<HTMLButtonElement>("delete-text"),
+    },
     selectButton: requiredElement<HTMLButtonElement>("select-tool"),
     marquee: requiredElement("selection-marquee"),
     selectionSettings: requiredElement("selection-settings"),

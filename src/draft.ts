@@ -1,3 +1,6 @@
+import { readLabel } from "./map-label";
+import { DEFAULT_OUTLINE_THICKNESS, MAX_OUTLINE_THICKNESS, Outline } from "./paint";
+import { MAX_BRUSH_SIZE } from "./brush";
 import { DEFAULT_GRID, gridDimension, MAX_GRID_SIZE } from "./hex-geometry";
 import type { ImagePlacement, MapDraft } from "./editor-session";
 
@@ -6,6 +9,10 @@ const IMAGE_KEY = "ttrpg-map-editor:image:v1";
 
 export interface Draft extends MapDraft {
     brush: string;
+    brushOutline?: string;
+    outlineEnabled?: boolean;
+    outlineOpacity?: number;
+    outlineThickness?: number;
     brushSize?: number;
     eraserSize?: number;
     opacity: number;
@@ -13,6 +20,24 @@ export interface Draft extends MapDraft {
 
 function validColor(value: unknown): value is string {
     return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+function validPaint(value: unknown): value is string {
+    return typeof value === "string" && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value);
+}
+
+function validThickness(value: number | undefined): boolean {
+    return value !== undefined && Number.isInteger(value) && value >= 1 && value <= MAX_OUTLINE_THICKNESS;
+}
+
+function readOutline(value: unknown): Outline | undefined {
+    if (validColor(value)) {
+        return { color: value, thickness: DEFAULT_OUTLINE_THICKNESS };
+    }
+    const outline = value as Outline | undefined;
+    return outline && validPaint(outline.color) && validThickness(outline.thickness)
+        ? outline
+        : undefined;
 }
 
 function validPlacement(value: ImagePlacement): boolean {
@@ -24,7 +49,7 @@ function validPlacement(value: ImagePlacement): boolean {
 
 export function readDraft(storage: Storage): Draft | null {
     try {
-        const draft = JSON.parse(storage.getItem(DRAFT_KEY) ?? "null") as Draft | null;
+        const draft = JSON.parse(storage.getItem(DRAFT_KEY) ?? "null") as (Draft & { outlineTransparency?: number }) | null;
         if (!draft || !draft.grid || !Array.isArray(draft.cells) ||
             !["pointy", "flat", "square"].includes(draft.grid.type) ||
             !validColor(draft.background) || !validColor(draft.brush) ||
@@ -32,11 +57,21 @@ export function readDraft(storage: Storage): Draft | null {
             draft.opacity < 0 || draft.opacity > 100) {
             return null;
         }
+        if (!validColor(draft.brushOutline)) {
+            delete draft.brushOutline;
+        }
+        draft.outlineEnabled = draft.outlineEnabled === true;
+        if (!validThickness(draft.outlineThickness)) {
+            draft.outlineThickness = DEFAULT_OUTLINE_THICKNESS;
+        }
+        const opacity = draft.outlineOpacity ?? 100 - (draft.outlineTransparency ?? 0);
+        draft.outlineOpacity = Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? opacity : 100;
+        delete draft.outlineTransparency;
         for (const key of ["brushSize", "eraserSize"] as const) {
             const size = draft[key];
-            if (!size || !Number.isInteger(size) || size > 10 || size < 1) {
-                draft[key] = 1;
-            }
+            draft[key] = typeof size === "number" && size >= 1 && size <= MAX_BRUSH_SIZE
+                ? Math.round(size)
+                : 1;
         }
         draft.grid.columns = gridDimension(draft.grid.columns, DEFAULT_GRID.columns);
         draft.grid.rows = gridDimension(draft.grid.rows, DEFAULT_GRID.rows);
@@ -44,8 +79,11 @@ export function readDraft(storage: Storage): Draft | null {
             const cell = entry?.cell;
             return cell && Number.isInteger(cell.row) && Number.isInteger(cell.column) &&
                 cell.row >= 0 && cell.row < MAX_GRID_SIZE && cell.column >= 0 && cell.column < MAX_GRID_SIZE &&
-                typeof entry.color === "string" && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(entry.color);
-        });
+                validPaint(entry.color);
+        }).map(entry => ({ ...entry, outline: readOutline(entry.outline) }));
+        draft.labels = Array.isArray(draft.labels)
+            ? draft.labels.map(readLabel).filter((label) => label !== undefined)
+            : [];
         if (draft.image && !validPlacement(draft.image)) {
             delete draft.image;
         }

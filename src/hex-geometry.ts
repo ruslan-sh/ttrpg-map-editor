@@ -1,6 +1,6 @@
 export interface HexCell {
-    row: number;
-    column: number;
+    readonly row: number;
+    readonly column: number;
 }
 
 export interface Point {
@@ -23,10 +23,8 @@ export interface GridSettings {
     type: GridType;
 }
 
-export const GRID_ROWS = 30;
-export const GRID_COLUMNS = 30;
 export const MAX_GRID_SIZE = 100;
-export const DEFAULT_GRID: GridSettings = { rows: GRID_ROWS, columns: GRID_COLUMNS, type: "pointy" };
+export const DEFAULT_GRID: GridSettings = { rows: 30, columns: 30, type: "pointy" };
 
 export function gridDimension(value: number, previous: number): number {
     return Number.isFinite(value) ? Math.min(MAX_GRID_SIZE, Math.max(1, Math.round(value))) : previous;
@@ -39,126 +37,82 @@ function transpose(cell: HexCell): HexCell {
 function transposeGrid(grid: GridSettings): GridSettings {
     return { rows: grid.columns, columns: grid.rows, type: "pointy" };
 }
-export const HEX_RADIUS = 20;
 
-export function adjacentCells(cell: HexCell, grid: GridSettings): HexCell[] {
-    if (grid.type === "flat") {
-        return adjacentCells(transpose(cell), transposeGrid(grid)).map(transpose);
+// Each neighbor is across the edge starting at the corresponding vertex.
+export function edgeNeighbors(cell: HexCell, type: GridType): HexCell[] {
+    if (type === "flat") {
+        return edgeNeighbors(transpose(cell), "pointy").map(transpose);
     }
     const { row, column } = cell;
-    const neighbors = [{ row, column: column - 1 }, { row, column: column + 1 }];
-    for (const nextRow of [row - 1, row + 1]) {
-        neighbors.push({ row: nextRow, column });
-        if (grid.type === "square") {
-            neighbors.push({ row: nextRow, column: column - 1 }, { row: nextRow, column: column + 1 });
-        } else {
-            neighbors.push({ row: nextRow, column: column + (row % 2 ? 1 : -1) });
+    if (type === "square") {
+        return [
+            { row: row - 1, column }, { row, column: column + 1 },
+            { row: row + 1, column }, { row, column: column - 1 },
+        ];
+    }
+    const right = column + (row & 1);
+    return [
+        { row: row - 1, column: right }, { row, column: column + 1 },
+        { row: row + 1, column: right }, { row: row + 1, column: right - 1 },
+        { row, column: column - 1 }, { row: row - 1, column: right - 1 },
+    ];
+}
+
+export function adjacentCells(cell: HexCell, grid: GridSettings): HexCell[] {
+    const neighbors = edgeNeighbors(cell, grid.type);
+    if (grid.type === "square") {
+        for (const row of [cell.row - 1, cell.row + 1]) {
+            neighbors.push({ row, column: cell.column - 1 }, { row, column: cell.column + 1 });
         }
     }
     return neighbors.filter((neighbor) => isValidCell(neighbor, grid));
 }
 
-export function getBrushCells(center: HexCell, size: number, grid: GridSettings): HexCell[] {
-    const cells = [center];
-    const visited = new Set([center.row * grid.columns + center.column]);
-    let first = 0;
-    for (let ring = 1; ring < size; ring++) {
-        const end = cells.length;
-        for (let index = first; index < end; index++) {
-            for (const neighbor of adjacentCells(cells[index], grid)) {
-                const key = neighbor.row * grid.columns + neighbor.column;
-                if (!visited.has(key)) {
-                    visited.add(key);
-                    cells.push(neighbor);
-                }
-            }
-        }
-        first = end;
+// Translate in axial coordinates so crossing a staggered row or column
+// moves every cell by the same pixel distance.
+export function translateCell(cell: HexCell, from: HexCell, to: HexCell, type: GridType): HexCell {
+    if (type === "flat") {
+        return transpose(translateCell(transpose(cell), transpose(from), transpose(to), "pointy"));
     }
-    return cells;
+    const row = cell.row + to.row - from.row;
+    const column = cell.column + to.column - from.column;
+    if (type === "square") {
+        return { row, column };
+    }
+    const offset = Math.floor(row / 2) - Math.floor(cell.row / 2)
+        - Math.floor(to.row / 2) + Math.floor(from.row / 2);
+    return { row, column: column + offset };
 }
 
-export function getGridLine(start: HexCell, end: HexCell, grid: GridSettings): HexCell[] {
-    if (grid.type === "flat") {
-        return getGridLine(transpose(start), transpose(end), transposeGrid(grid)).map(transpose);
-    }
-    if (grid.type === "square") {
-        const dx = end.column - start.column;
-        const dy = end.row - start.row;
-        const steps = Math.max(Math.abs(dx), Math.abs(dy));
-        if (steps === 0) {
-            return [start];
-        }
-        return Array.from({ length: steps + 1 }, (_, index) => ({
-            row: Math.round(start.row + dy * index / steps),
-            column: Math.round(start.column + dx * index / steps),
-        }));
-    }
-    const startX = start.column - (start.row - (start.row & 1)) / 2;
-    const endX = end.column - (end.row - (end.row & 1)) / 2;
-    const startZ = start.row;
-    const endZ = end.row;
-    const steps = Math.max(
-        Math.abs(endX - startX), Math.abs(endZ - startZ),
-        Math.abs(endX + endZ - startX - startZ),
-    );
-    if (steps === 0) {
-        return [start];
-    }
-    return Array.from({ length: steps + 1 }, (_unused, index) => {
-        const fraction = index / steps;
-        const x = startX + (endX - startX) * fraction;
-        const z = startZ + (endZ - startZ) * fraction;
-        const y = -x - z;
-        let roundedX = Math.round(x);
-        const roundedY = Math.round(y);
-        let roundedZ = Math.round(z);
-        const xError = Math.abs(roundedX - x);
-        const yError = Math.abs(roundedY - y);
-        const zError = Math.abs(roundedZ - z);
-        if (xError > yError && xError > zError) {
-            roundedX = -roundedY - roundedZ;
-        } else if (zError >= yError) {
-            roundedZ = -roundedX - roundedY;
-        }
-        return {
-            row: roundedZ,
-            column: roundedX + (roundedZ - (roundedZ & 1)) / 2,
-        };
-    }).filter((cell) => isValidCell(cell, grid));
-}
-
-const HEX_WIDTH = Math.sqrt(3) * HEX_RADIUS;
-const ROW_HEIGHT = HEX_RADIUS * 1.5;
+export const HEX_RADIUS = 20;
+export const HEX_WIDTH = Math.sqrt(3) * HEX_RADIUS;
+export const ROW_HEIGHT = HEX_RADIUS * 1.5;
+export const SQUARE_SIZE = HEX_RADIUS * 2;
 const CANVAS_PADDING = HEX_RADIUS;
 
-export function getHexCenter(cell: HexCell): Point {
+export function getCellCenter(cell: HexCell, type: GridType = "pointy"): Point {
+    if (type === "flat") {
+        const { x, y } = getCellCenter(transpose(cell));
+        return { x: y, y: x };
+    }
+    if (type === "square") {
+        return {
+            x: CANVAS_PADDING + (cell.column + 0.5) * SQUARE_SIZE,
+            y: CANVAS_PADDING + (cell.row + 0.5) * SQUARE_SIZE,
+        };
+    }
     return {
-        x:
-            CANVAS_PADDING +
-            HEX_WIDTH / 2 +
-            cell.column * HEX_WIDTH +
-            (cell.row % 2 === 1 ? HEX_WIDTH / 2 : 0),
+        x: CANVAS_PADDING + HEX_WIDTH / 2 + cell.column * HEX_WIDTH + (cell.row & 1) * HEX_WIDTH / 2,
         y: CANVAS_PADDING + HEX_RADIUS + cell.row * ROW_HEIGHT,
     };
 }
 
-export function getHexVertices(cell: HexCell): Point[] {
-    const center = getHexCenter(cell);
+const hexOffsets = Array.from({ length: 6 }, (_, index) => {
+    const angle = (Math.PI / 180) * (60 * index - 90);
+    return { x: HEX_RADIUS * Math.cos(angle), y: HEX_RADIUS * Math.sin(angle) };
+});
 
-    return Array.from({ length: 6 }, (_unused, index) => {
-        const angle = (Math.PI / 180) * (60 * index - 90);
-        return {
-            x: center.x + HEX_RADIUS * Math.cos(angle),
-            y: center.y + HEX_RADIUS * Math.sin(angle),
-        };
-    });
-}
-
-export function getCellVertices(cell: HexCell, type: GridType): Point[] {
-    if (type === "flat") {
-        return getHexVertices(transpose(cell)).map(({ x, y }) => ({ x: y, y: x }));
-    }
+export function getCellVertices(cell: HexCell, type: GridType = "pointy"): Point[] {
     if (type === "square") {
         const x = CANVAS_PADDING + cell.column * SQUARE_SIZE;
         const y = CANVAS_PADDING + cell.row * SQUARE_SIZE;
@@ -167,10 +121,11 @@ export function getCellVertices(cell: HexCell, type: GridType): Point[] {
             { x: x + SQUARE_SIZE, y: y + SQUARE_SIZE }, { x, y: y + SQUARE_SIZE },
         ];
     }
-    return getHexVertices(cell);
+    const center = getCellCenter(cell, type);
+    return hexOffsets.map(({ x, y }) => type === "flat"
+        ? { x: center.x + y, y: center.y + x }
+        : { x: center.x + x, y: center.y + y });
 }
-
-const SQUARE_SIZE = HEX_RADIUS * 2;
 
 export function getCanvasSize(grid: GridSettings = DEFAULT_GRID): { width: number; height: number } {
     if (grid.type === "flat") {
@@ -205,7 +160,7 @@ export function isValidCell(cell: HexCell, grid: GridSettings): boolean {
 }
 
 function containsPoint(cell: HexCell, x: number, y: number): boolean {
-    const vertices = getHexVertices(cell);
+    const vertices = getCellVertices(cell);
     let inside = false;
 
     for (let current = 0, previous = vertices.length - 1; current < vertices.length; previous = current++) {

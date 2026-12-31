@@ -1,21 +1,26 @@
-import { adjacentCells, DEFAULT_GRID, getCellVertices, GridSettings, HexCell, isValidCell, PixelBounds } from "./hex-geometry";
+import type { MapLabel } from "./map-label";
+import { Outline, sameOutline } from "./paint";
+import { getCanvasSize, adjacentCells, DEFAULT_GRID, getCellVertices, GridSettings, HexCell, isValidCell, PixelBounds } from "./hex-geometry";
 
 export interface PaintedEntry {
-    cell: HexCell;
-    color: string;
+    readonly cell: HexCell;
+    readonly color: string;
+    readonly outline?: Outline;
 }
 
 export function cellKey(cell: HexCell): string {
     return `${cell.row},${cell.column}`;
 }
 
-function keyCell(key: string): HexCell {
-    const [row, column] = key.split(",").map(Number);
-    return { row, column };
-}
-
 export class HexMapState {
-    private readonly colors = new Map<string, string>();
+    private readonly paints = new Map<string, PaintedEntry>();
+
+    labels: readonly MapLabel[] = [];
+
+    get visibleLabels(): readonly MapLabel[] {
+        const { width, height } = getCanvasSize(this.grid);
+        return this.labels.filter(({ x, y }) => x >= 0 && y >= 0 && x < width && y < height);
+    }
 
     private visibleCount = 0;
     private settings = DEFAULT_GRID;
@@ -33,29 +38,34 @@ export class HexMapState {
         return this.visibleCount;
     }
 
-    paint(cell: HexCell, color: string): boolean {
+    paint(cell: HexCell, color: string, outline?: Outline): boolean {
         const key = cellKey(cell);
-        if (!isValidCell(cell, this.grid) || this.colors.get(key) === color) {
+        const previous = this.paints.get(key);
+        if (!isValidCell(cell, this.grid) || (previous?.color === color && sameOutline(previous.outline, outline))) {
             return false;
         }
 
-        if (!this.colors.has(key)) {
+        if (!previous) {
             this.visibleCount++;
         }
-        this.colors.set(key, color);
+        this.paints.set(key, outline ? { cell, color, outline } : { cell, color });
         return true;
     }
 
     erase(cell: HexCell): boolean {
-        if (!isValidCell(cell, this.grid) || !this.colors.delete(cellKey(cell))) {
+        if (!isValidCell(cell, this.grid) || !this.paints.delete(cellKey(cell))) {
             return false;
         }
         this.visibleCount--;
         return true;
     }
 
+    getPaint(cell: HexCell): PaintedEntry | undefined {
+        return isValidCell(cell, this.grid) ? this.paints.get(cellKey(cell)) : undefined;
+    }
+
     getColor(cell: HexCell): string | undefined {
-        return isValidCell(cell, this.grid) ? this.colors.get(cellKey(cell)) : undefined;
+        return this.getPaint(cell)?.color;
     }
 
     connectedCells(...starts: HexCell[]): HexCell[] {
@@ -109,22 +119,21 @@ export class HexMapState {
     }
 
     snapshot(): PaintedEntry[] {
-        return Array.from(this.colors, ([key, color]) => ({ cell: keyCell(key), color }));
+        return Array.from(this.paints.values());
     }
 
     restore(entries: PaintedEntry[], grid: GridSettings): void {
-        this.colors.clear();
-        for (const { cell, color } of entries) {
-            this.colors.set(cellKey(cell), color.toLowerCase());
+        this.paints.clear();
+        for (const { cell, color, outline } of entries) {
+            const fill = color.toLowerCase();
+            this.paints.set(cellKey(cell), outline
+                ? { cell, color: fill, outline: { ...outline, color: outline.color.toLowerCase() } }
+                : { cell, color: fill });
         }
         this.setGrid(grid);
     }
 
     getPaintedCells(): HexCell[] {
-        return Array.from(this.colors.keys(), keyCell).filter((cell) => isValidCell(cell, this.grid));
-    }
-
-    getPaintedEntries(): PaintedEntry[] {
-        return this.getPaintedCells().map((cell) => ({ cell, color: this.colors.get(cellKey(cell))! }));
+        return Array.from(this.paints.values(), entry => entry.cell).filter(cell => isValidCell(cell, this.grid));
     }
 }

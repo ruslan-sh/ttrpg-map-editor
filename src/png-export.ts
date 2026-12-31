@@ -1,10 +1,11 @@
-import { CanvasContext, renderCell, renderGridLines } from "./canvas-renderer";
+import { drawLabels, labelFont, TextContext } from "./map-label";
+import { CanvasContext, renderMapCell, renderGridLines } from "./canvas-renderer";
 import { getCanvasSize } from "./hex-geometry";
 import type { ExportImage } from "./image-overlay";
 import type { MapView } from "./editor-session";
 import { EXPORT_BACKGROUND_COLOR } from "./visual-policy";
 
-interface ExportContext extends CanvasContext {
+interface ExportContext extends CanvasContext, TextContext {
     globalAlpha: number;
     drawImage: (image: HTMLImageElement, x: number, y: number, width: number, height: number) => void;
     fillRect: (x: number, y: number, width: number, height: number) => void;
@@ -66,9 +67,9 @@ export async function exportMapPng(
     if (image?.placement.background) {
         drawImage(context, image);
     }
-    state
-        .getPaintedEntries()
-        .forEach(({ cell, color }) => renderCell(context, cell, color, false, state.grid.type));
+    for (const cell of state.getPaintedCells()) {
+        renderMapCell(context, state, cell, false);
+    }
 
     if (showGrid) {
         renderGridLines(context, state.grid);
@@ -77,6 +78,11 @@ export async function exportMapPng(
         drawImage(context, image);
     }
 
+    const labels = state.visibleLabels;
+    if (typeof document !== "undefined" && document.fonts) {
+        await Promise.all(labels.map(label => document.fonts.load(labelFont(label.font, label.size), label.text)));
+    }
+    drawLabels(context, labels);
     const blob = await createPngBlob(canvas);
     if (dependencies.save) {
         return dependencies.save(blob, "map.png");

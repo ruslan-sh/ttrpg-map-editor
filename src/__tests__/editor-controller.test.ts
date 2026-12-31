@@ -1,17 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { EditorController } from "../editor-controller";
-import { HexCell } from "../hex-geometry";
+import { Brush, EditorController } from "../editor-controller";
+import { HexCell, getCellCenter } from "../hex-geometry";
 import { HexMapState } from "../map-state";
 
 const paint = { color: "#ffffff", size: 1 };
 const erase = { color: null, size: 1 };
 
 function createController(state: HexMapState) {
-    const rendered: Array<{ cell: HexCell; color: string | null }> = [];
-    const controller = new EditorController(state, (cell, color) => rendered.push({ cell, color }), () => {});
-    return { controller, rendered };
+    const rendered: HexCell[] = [];
+    const controller = new EditorController(state, cells => rendered.push(...cells), () => {});
+    const point = (cell: HexCell | null) => cell && getCellCenter(cell, state.grid.type);
+    return {
+        rendered,
+        controller: {
+            pointerDown: (cell: HexCell | null, button: number, brush: Brush) =>
+                controller.pointerDown(point(cell), button, brush),
+            pointerMove: (cell: HexCell | null, buttons: number) => controller.pointerMove(point(cell), buttons),
+            pointerUp: () => controller.pointerUp(),
+        },
+    };
 }
 
 test("selected color applies only to later painting", () => {
@@ -27,14 +36,14 @@ test("selected color applies only to later painting", () => {
 });
 
 for (const type of ["pointy", "flat", "square"] as const) {
-    test(`${type} brush expands in rings and clips at edges`, () => {
+    test(`${type} circle covers a majority of each painted cell and clips at edges`, () => {
         const state = new HexMapState();
         state.setGrid({ rows: 10, columns: 10, type });
         const { controller, rendered } = createController(state);
         const center = { row: 5, column: 5 };
         controller.pointerDown(center, 0, { ...paint, size: 3 });
         controller.pointerUp();
-        assert.equal(state.size, type === "square" ? 25 : 19);
+        assert.equal(state.size, type === "square" ? 9 : 7);
         controller.pointerDown(center, 2, { ...erase, size: 3 });
         controller.pointerUp();
         assert.equal(state.size, 0);
@@ -46,7 +55,7 @@ for (const type of ["pointy", "flat", "square"] as const) {
         for (let column = 0; column < 10; column++) {
             assert.equal(state.getColor({ row: 1, column }), "#ffffff");
         }
-        assert.ok(rendered.every(({ cell }) => cell.row >= 0 && cell.row < 10 &&
+        assert.ok(rendered.every(cell => cell.row >= 0 && cell.row < 10 &&
             cell.column >= 0 && cell.column < 10));
     });
 }
@@ -62,10 +71,7 @@ test("primary-button dragging paints each newly entered cell once", () => {
     controller.pointerUp();
 
     assert.equal(state.size, 2);
-    assert.deepEqual(rendered, [
-        { cell: { row: 5, column: 5 }, color: "#ffffff" },
-        { cell: { row: 5, column: 6 }, color: "#ffffff" },
-    ]);
+    assert.deepEqual(rendered, [{ row: 5, column: 5 }, { row: 5, column: 6 }]);
 });
 
 test("middle button and invalid coordinates do not paint", () => {
@@ -124,15 +130,6 @@ test("drag interpolation crosses odd and even rows", () => {
     ]);
 });
 
-test("leaving the grid breaks the interpolation path", () => {
-    const state = new HexMapState();
-    const { controller } = createController(state);
-    controller.pointerDown({ row: 5, column: 5 }, 0, paint);
-    controller.pointerMove(null, 1);
-    controller.pointerMove({ row: 5, column: 9 }, 1);
-    assert.equal(state.size, 2);
-});
-
 test("boundary dragging never paints outside the offset grid", () => {
     const state = new HexMapState();
     const { controller } = createController(state);
@@ -142,17 +139,6 @@ test("boundary dragging never paints outside the offset grid", () => {
     assert.ok(state.getPaintedCells().every((cell) =>
         cell.row >= 0 && cell.row < 30 && cell.column >= 0 && cell.column < 30,
     ));
-});
-
-test("dragging stops when the primary button is no longer pressed", () => {
-    const state = new HexMapState();
-    const { controller } = createController(state);
-
-    controller.pointerDown({ row: 1, column: 1 }, 0, paint);
-    controller.pointerMove({ row: 1, column: 2 }, 0);
-    controller.pointerMove({ row: 1, column: 3 }, 1);
-
-    assert.equal(state.size, 1);
 });
 
 test("Eraser drag removes painted cells and clears the cell color", () => {
@@ -169,8 +155,5 @@ test("Eraser drag removes painted cells and clears the cell color", () => {
     controller.pointerMove(secondCell, 1);
 
     assert.equal(state.size, 0);
-    assert.deepEqual(rendered.slice(-2), [
-        { cell: firstCell, color: null },
-        { cell: secondCell, color: null },
-    ]);
+    assert.deepEqual(rendered.slice(-2), [firstCell, secondCell]);
 });

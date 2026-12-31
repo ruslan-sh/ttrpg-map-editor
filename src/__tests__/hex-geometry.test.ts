@@ -2,16 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-    GRID_COLUMNS,
-    GRID_ROWS,
-    HEX_RADIUS,
+    DEFAULT_GRID,
+    edgeNeighbors,
     getCanvasSize,
     getCellVertices,
-    getGridLine,
     gridDimension,
     getCellsPixelBounds,
-    getHexCenter,
-    getHexVertices,
+    getCellCenter,
     pixelToCell,
 } from "../hex-geometry";
 
@@ -19,38 +16,19 @@ const closeTo = (actual: number, expected: number): void => {
     assert.ok(Math.abs(actual - expected) < 0.0001, `${actual} was not close to ${expected}`);
 };
 
-test("odd rows are offset by half a hex width", () => {
-    const evenCenter = getHexCenter({ row: 0, column: 0 });
-    const oddCenter = getHexCenter({ row: 1, column: 0 });
-
-    closeTo(oddCenter.x - evenCenter.x, Math.sqrt(3) * HEX_RADIUS / 2);
-    closeTo(oddCenter.y - evenCenter.y, HEX_RADIUS * 1.5);
-});
-
-test("pointy-top vertices start at the top and remain inside the hex bounds", () => {
-    const center = getHexCenter({ row: 0, column: 0 });
-    const vertices = getHexVertices({ row: 0, column: 0 });
-
-    assert.equal(vertices.length, 6);
-    closeTo(vertices[0].x, center.x);
-    closeTo(vertices[0].y, center.y - HEX_RADIUS);
-    closeTo(vertices[1].x, center.x + Math.sqrt(3) * HEX_RADIUS / 2);
-    closeTo(vertices[1].y, center.y - HEX_RADIUS / 2);
-});
-
 test("pixel hit detection identifies centers on even and odd rows", () => {
     const evenCell = { row: 20, column: 20 };
     const oddCell = { row: 21, column: 20 };
 
-    assert.deepEqual(pixelToCell(getHexCenter(evenCell).x, getHexCenter(evenCell).y), evenCell);
-    assert.deepEqual(pixelToCell(getHexCenter(oddCell).x, getHexCenter(oddCell).y), oddCell);
+    assert.deepEqual(pixelToCell(getCellCenter(evenCell).x, getCellCenter(evenCell).y), evenCell);
+    assert.deepEqual(pixelToCell(getCellCenter(oddCell).x, getCellCenter(oddCell).y), oddCell);
 });
 
 test("pixel hit detection distinguishes cells on either side of a shared edge", () => {
     const leftCell = { row: 20, column: 20 };
     const rightCell = { row: 20, column: 21 };
-    const leftCenter = getHexCenter(leftCell);
-    const rightCenter = getHexCenter(rightCell);
+    const leftCenter = getCellCenter(leftCell);
+    const rightCenter = getCellCenter(rightCell);
     const edgeX = (leftCenter.x + rightCenter.x) / 2;
 
     assert.deepEqual(pixelToCell(edgeX - 0.001, leftCenter.y), leftCell);
@@ -59,9 +37,9 @@ test("pixel hit detection distinguishes cells on either side of a shared edge", 
 
 test("pixel hit detection accepts points just inside every hex corner", () => {
     const cell = { row: 20, column: 20 };
-    const center = getHexCenter(cell);
+    const center = getCellCenter(cell);
 
-    getHexVertices(cell).forEach((vertex) => {
+    getCellVertices(cell).forEach((vertex) => {
         const x = vertex.x + (center.x - vertex.x) * 0.001;
         const y = vertex.y + (center.y - vertex.y) * 0.001;
         assert.deepEqual(pixelToCell(x, y), cell);
@@ -71,13 +49,13 @@ test("pixel hit detection accepts points just inside every hex corner", () => {
 test("pixel hit detection identifies cells at every map corner", () => {
     const cornerCells = [
         { row: 0, column: 0 },
-        { row: 0, column: GRID_COLUMNS - 1 },
-        { row: GRID_ROWS - 1, column: 0 },
-        { row: GRID_ROWS - 1, column: GRID_COLUMNS - 1 },
+        { row: 0, column: DEFAULT_GRID.columns - 1 },
+        { row: DEFAULT_GRID.rows - 1, column: 0 },
+        { row: DEFAULT_GRID.rows - 1, column: DEFAULT_GRID.columns - 1 },
     ];
 
     cornerCells.forEach((cell) => {
-        const center = getHexCenter(cell);
+        const center = getCellCenter(cell);
         assert.deepEqual(pixelToCell(center.x, center.y), cell);
     });
 });
@@ -92,8 +70,8 @@ test("pixel hit detection rejects points beyond every grid edge", () => {
 });
 
 test("painted bounds contain the complete polygons of distant cells", () => {
-    const first = getHexCenter({ row: 2, column: 3 });
-    const second = getHexCenter({ row: 8, column: 10 });
+    const first = getCellVertices({ row: 2, column: 3 });
+    const second = getCellVertices({ row: 8, column: 10 });
     const bounds = getCellsPixelBounds([
         { row: 2, column: 3 },
         { row: 8, column: 10 },
@@ -101,10 +79,10 @@ test("painted bounds contain the complete polygons of distant cells", () => {
 
     assert.ok(bounds);
 
-    closeTo(bounds.minX, first.x - Math.sqrt(3) * HEX_RADIUS / 2);
-    closeTo(bounds.minY, first.y - HEX_RADIUS);
-    closeTo(bounds.maxX, second.x + Math.sqrt(3) * HEX_RADIUS / 2);
-    closeTo(bounds.maxY, second.y + HEX_RADIUS);
+    closeTo(bounds.minX, Math.min(...first.map(vertex => vertex.x)));
+    closeTo(bounds.minY, Math.min(...first.map(vertex => vertex.y)));
+    closeTo(bounds.maxX, Math.max(...second.map(vertex => vertex.x)));
+    closeTo(bounds.maxY, Math.max(...second.map(vertex => vertex.y)));
 });
 
 test("painted bounds are absent when no cells are supplied", () => {
@@ -119,21 +97,29 @@ test("grid dimensions are whole cells capped at 100 and recover from empty input
 });
 
 for (const type of ["pointy", "flat", "square"] as const) {
-    test(`${type} geometry supports rectangular grids, cell hits and continuous strokes`, () => {
+    test(`${type} outlines use the neighbor across each edge on both grid offsets`, () => {
+        for (const cell of [{ row: 2, column: 2 }, { row: 3, column: 3 }]) {
+            const vertices = getCellVertices(cell, type);
+            const neighbors = edgeNeighbors(cell, type);
+            assert.equal(neighbors.length, vertices.length);
+            vertices.forEach((start, index) => {
+                const end = vertices[(index + 1) % vertices.length];
+                const adjacent = getCellVertices(neighbors[index], type);
+                for (const point of [start, end]) {
+                    assert.ok(adjacent.some(vertex => Math.hypot(vertex.x - point.x, vertex.y - point.y) < 0.0001));
+                }
+            });
+        }
+    });
+
+    test(`${type} geometry supports rectangular grids and cell hits`, () => {
         const grid = { columns: 13, rows: 7, type };
         const size = getCanvasSize(grid);
         const last = { column: 12, row: 6 };
         const vertices = getCellVertices(last, type);
-        const x = vertices.reduce((sum, point) => sum + point.x, 0) / vertices.length;
-        const y = vertices.reduce((sum, point) => sum + point.y, 0) / vertices.length;
+        const { x, y } = getCellCenter(last, type);
         assert.deepEqual(pixelToCell(x, y, grid), last);
         assert.ok(vertices.every((point) => point.x < size.width && point.y < size.height));
         assert.equal(pixelToCell(size.width, y, grid), null);
-        const line = getGridLine({ row: 0, column: 0 }, last, grid);
-        assert.deepEqual(line[0], { row: 0, column: 0 });
-        assert.deepEqual(line[line.length - 1], last);
-        assert.ok(line.every((cell, index) => index === 0 ||
-            (Math.abs(cell.row - line[index - 1].row) <= 1 &&
-             Math.abs(cell.column - line[index - 1].column) <= 1)));
     });
 }
